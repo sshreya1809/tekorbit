@@ -219,7 +219,41 @@ export async function ensureOwnership(ctx: Ctx, tenantId: string, rooftopId: str
   return id;
 }
 
-export async function caseFor(ctx: Ctx, tenantId: string, rooftopId: string, ownershipId: string | null, customerId: string, kind: 'safety' | 'problem' | 'callback' | 'question', priority: string, summary: string, body = ''): Promise<string> {
+/**
+ * After an advisor acknowledges a safety or problem case, TekOrbit drafts a repair-visit invitation for the customer.
+ * It goes to the approval queue like every other message (never auto-sent): an advisor approves, edits or rejects it.
+ * Returns the draft's id, or null when the case has no current car or a draft already exists.
+ */
+export async function repairOfferForCase(ctx: Ctx, caseId: string): Promise<string | null> {
+  const db = ctx.db;
+  const k = await get<{ id: string; tenant_id: string; rooftop_id: string; ownership_id: string | null; kind: string; priority: string; summary: string }>(db,
+    'SELECT id, tenant_id, rooftop_id, ownership_id, kind, priority, summary FROM cases WHERE id = ?', caseId);
+  if (!k?.ownership_id || (k.kind !== 'safety' && k.kind !== 'problem')) return null;
+  const own = await get<{ state: string; full_name: string; year: number; make: string; model: string }>(db,
+    `SELECT o.state, c.full_name, v.year, v.make, v.model FROM ownerships o JOIN customers c ON c.id = o.customer_id JOIN vehicles v ON v.vin = o.vin
+     WHERE o.id = ?`, k.ownership_id);
+  if (!own || ['sold', 'closed'].includes(own.state)) return null;
+  const first = own.full_name.split(' ')[0] || 'there';
+  const vehicle = `${own.year} ${own.make} ${own.model}`;
+  const urgent = k.priority === 'P1';
+  const draft = urgent
+    ? `Hi ${first}, thank you for telling us about the problem with your ${vehicle}. Our service team has reviewed it and wants to inspect and repair it as soon as possible. For your safety, please do not drive the car until it has been checked. Book the first available time in your Digital Garage, and reply here if you have any questions.`
+    : `Hi ${first}, thanks for telling us about the issue with your ${vehicle}. Your service advisor has reviewed it and recommends an inspection and repair visit. Please book a time that suits you in your Digital Garage, and reply here if you have any questions.`;
+  const factsJson = JSON.stringify({ vehicle, case: k.summary, priority: k.priority });
+  const check = checkDraft(draft, factsJson);
+  if (!check.ok) throw new Error(`repair draft failed guardrails: ${check.issues.join('; ')}`);
+  const id = randomUUID();
+  const now = clock.iso();
+  const n = await run(db, `INSERT INTO opportunities (id, tenant_id, rooftop_id, ownership_id, type, need, tier, score, dedupe_key, status, rule_id, purpose, reason, facts, draft, created_at, updated_at)
+    VALUES (?,?,?,?, 'D9_REPAIR', 'C9_REPAIR', ?, 1, ?, 'pending_approval', 'case@1', 'service', ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+  id, k.tenant_id, k.rooftop_id, k.ownership_id, urgent ? 'P1' : 'P2', `D9:${k.id}`,
+  `Advisor acknowledged the ${k.kind} case: ${k.summary}`.slice(0, 500), factsJson, draft, now, now);
+  if (!n) return null;
+  await audit(db, k.tenant_id, 'system:engine', 'opportunity.repair_drafted', id, { caseId: k.id, priority: k.priority });
+  return id;
+}
+
+export async function caseFor(ctx: Ctx, tenantId: string, rooftopId: string, ownershipId: string | null, customerId: string, kind: 'safety' | 'problem' | 'callback' | 'question' | 'recall', priority: string, summary: string, body = ''): Promise<string> {
   const id = randomUUID();
   await run(ctx.db, `INSERT INTO cases (id, tenant_id, rooftop_id, ownership_id, customer_id, kind, priority, status, summary, body, created_at)
     VALUES (?,?,?,?,?,?,?, 'open', ?, ?, ?)`, id, tenantId, rooftopId, ownershipId, customerId, kind, priority, summary, body, clock.iso());
@@ -603,6 +637,8 @@ async function evaluateLocked(ctx: Ctx, ownershipId: string): Promise<void> {
   const liveKeys = new Set(cands.map((c) => c.dedupeKey));
   for (const row of await all<{ id: string; dedupe_key: string; expires_at: string | null }>(db,
     `SELECT id, dedupe_key, expires_at FROM opportunities WHERE ownership_id = ? AND status IN ('candidate','pending_approval')`, own.id)) {
+    // Repair-visit drafts come from an acknowledged case, not from the planner's rules: the planner leaves them alone.
+    if (row.dedupe_key.startsWith('D9:')) continue;
     if (!liveKeys.has(row.dedupe_key) || (row.expires_at && now > new Date(row.expires_at))) {
       await run(db, `UPDATE opportunities SET status = 'expired', suppressed_by = COALESCE(suppressed_by, 'superseded'), updated_at = ? WHERE id = ?`, clock.iso(), row.id);
     }
@@ -626,7 +662,7 @@ async function evaluateLocked(ctx: Ctx, ownershipId: string): Promise<void> {
         await enqueueOutbound(db, { tenantId: own.tenant_id, rooftopId: own.rooftop_id, customerId: own.customer_id, ownershipId: own.id, opportunityId: oppId, purpose: 'safety_recall', body });
         kick('dispatch');
         await run(db, `UPDATE opportunities SET status = 'sent', updated_at = ? WHERE id = ?`, clock.iso(), oppId);
-        await caseFor(ctx, own.tenant_id, own.rooftop_id, own.id, own.customer_id, 'safety', 'P1', `Recall ${primary.facts.campaign} notice sent. Advisor to call customer.`, primary.reason);
+        await caseFor(ctx, own.tenant_id, own.rooftop_id, own.id, own.customer_id, 'recall', 'P1', `Recall ${primary.facts.campaign} notice sent. Advisor to call customer.`, primary.reason);
       } catch (err) {
         await run(db, `UPDATE opportunities SET suppressed_by = ?, updated_at = ? WHERE id = ?`, `consent: ${(err as Error).message}`, clock.iso(), oppId);
       }

@@ -33,6 +33,11 @@ test('policy: night time does not suppress (quiet hours schedule the send instea
   assert.equal(safety.allowed, true);
 });
 
+test('policy: a repair visit answers the customer\'s own report, so caps and cadence do not hold it', () => {
+  assert.equal(evaluatePolicy(base({ oppType: 'D9_REPAIR', tier: 'P2', nonSafetySends30d: FREQUENCY_CAP, lastNonSafetySendAt: new Date('2026-06-09T18:00:00Z') })).allowed, true);
+  assert.equal(evaluatePolicy(base({ oppType: 'D9_REPAIR', tier: 'P2', consent: {} })).allowed, false, 'consent still applies');
+});
+
 test('policy: frequency cap blocks non-safety', () => {
   const r = evaluatePolicy(base({ nonSafetySends30d: FREQUENCY_CAP }));
   assert.equal(!r.allowed && r.check, 'frequency_cap');

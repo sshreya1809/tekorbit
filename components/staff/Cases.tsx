@@ -34,7 +34,9 @@ function CaseCard({ c }: { c: Row }) {
   const [note, setNote] = useState('');
   const can = me.can.includes('case_ack');
   const safety = c.kind === 'safety' || c.priority === 'P1';
-  const ack = () => api(`/api/cases/${c.id}/ack`, { method: 'POST' }).then(() => { toast('Acknowledged'); refresh(); }).catch((e: Error) => toast(e.message, true));
+  const ack = () => api<{ repairDraftId: string | null }>(`/api/cases/${c.id}/ack`, { method: 'POST' })
+    .then((r) => { toast(r.repairDraftId ? 'Acknowledged. A repair-visit message is waiting in Approvals.' : 'Acknowledged'); refresh(); })
+    .catch((e: Error) => toast(e.message, true));
   const resolve = () => api(`/api/cases/${c.id}/resolve`, { method: 'POST', body: { resolution: note } })
     .then(() => { toast('Resolved'); refresh(); }).catch((e: Error) => toast(e.message, true));
   return (

@@ -124,7 +124,7 @@ function QueueCard({ it }: { it: Item }) {
               <textarea aria-label="Edit draft" rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} className={textarea} />
             ) : (
               <EmailPreview dealer={it.rooftop_name} subject={subjectFor(it)} body={it.draft ?? '(no draft)'} safety={it.purpose === 'safety_recall'}
-                cta={['D1', 'D1_WINBACK', 'D2_FOLLOWUP', 'D2_RECALL'].includes(it.type) ? 'Book a time' : 'Open your Digital Garage'} />
+                cta={['D1', 'D1_WINBACK', 'D2_FOLLOWUP', 'D2_RECALL', 'D9_REPAIR'].includes(it.type) ? 'Book a time' : 'Open your Digital Garage'} />
             )}
           </div>
 

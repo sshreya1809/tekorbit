@@ -288,7 +288,7 @@ export const fmtDateTime = (s: string | null | undefined) => (s ? `${s.slice(0, 
 export const OPP_LABEL: Record<string, string> = {
   D1: 'Service due', D1_WINBACK: 'Win-back offer', D2_RECALL: 'Safety recall', D2_FOLLOWUP: 'Declined-work follow-up',
   D3: 'Accessory', D4: 'Warranty ending', D5: 'Insurance renewal', D6: 'Loan maturity · trade-in', D7: 'Review request',
-  D0_WELCOME: 'Welcome & onboarding', D6_EQUITY: 'Best trade-in window', D8_SEASONAL: 'Seasonal add-on',
+  D0_WELCOME: 'Welcome & onboarding', D6_EQUITY: 'Best trade-in window', D8_SEASONAL: 'Seasonal add-on', D9_REPAIR: 'Repair visit',
 };
 
 /** TekOrbit mark: a car-sized dot on an orbit, in Tekion teal. */

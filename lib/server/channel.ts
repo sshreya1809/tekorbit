@@ -99,7 +99,7 @@ const SUBJECTS: Record<'en' | 'es', Record<string, string>> = {
     D2_FOLLOWUP: 'Follow-up on your last visit', D4: 'Your factory warranty is ending soon', D5: 'Your insurance renewal is coming up',
     D6: 'Your loan is maturing: trade-in options', D7: 'How was your visit to {dealer}?', safety_recall: 'Safety notice from {dealer}',
     D0_WELCOME: 'Welcome to {dealer}: your Digital Garage is ready', D6_EQUITY: 'Your {vehicle} is near its best trade-in window',
-    service: 'A message from {dealer}', marketing: 'An update from {dealer}',
+    service: 'A message from {dealer}', marketing: 'An update from {dealer}', D9_REPAIR: "Let's get your {vehicle} checked and repaired",
   },
   es: {
     D2_RECALL: 'Aviso de seguridad importante para su {vehicle}', D1: 'Su {vehicle} necesita servicio', D1_WINBACK: 'Lo extrañamos en {dealer}',
@@ -116,7 +116,7 @@ const CTA: Record<'en' | 'es', { book: string; garage: string; recall: string }>
 };
 
 /** Opportunity types whose call to action is booking a service visit. */
-const BOOKABLE = new Set(['D1', 'D1_WINBACK', 'D2_FOLLOWUP', 'D2_RECALL']);
+const BOOKABLE = new Set(['D1', 'D1_WINBACK', 'D2_FOLLOWUP', 'D2_RECALL', 'D9_REPAIR']);
 
 export function subjectFor(lang: 'en' | 'es', type: string | null, purpose: string, vars: { vehicle: string; dealer: string }): string {
   const t = SUBJECTS[lang];

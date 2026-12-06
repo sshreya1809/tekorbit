@@ -12,7 +12,7 @@ import { audit, verifyAuditChain } from '../server/audit.ts';
 import { can } from '../server/auth.ts';
 import { bus, change, type ChangeEvent } from '../server/bus.ts';
 import { createCapabilityLink } from '../server/reply.ts';
-import { loadRules, validateRules, decide, generateCandidates, setOwnershipState, APPROVER_ROLES, REJECT_CODES, type Rules } from '../server/engine.ts';
+import { loadRules, validateRules, decide, generateCandidates, repairOfferForCase, setOwnershipState, APPROVER_ROLES, REJECT_CODES, type Rules } from '../server/engine.ts';
 import { eventStats } from '../server/events.ts';
 import { makeGateway } from '../server/ai.ts';
 import { fleetChurn } from '../server/churn.ts';
@@ -267,10 +267,17 @@ export const ackCase: Handler = async (req, { id }) => {
   const p = await staff(req, 'case_ack');
   const { db } = rt();
   if (!await caseInScope(db, p, id)) return json(404, { error: 'not found' });
-  const n = await run(db, `UPDATE cases SET status = 'acknowledged', acked_by = ?, acked_at = ? WHERE id = ? AND status = 'open'`, p.id, clock.iso(), id);
-  if (n) await audit(db, p.tenantId, p.id, 'case.acked', id, {});
+  let repairDraftId: string | null = null;
+  const n = await tx(db, async () => {
+    const changed = await run(db, `UPDATE cases SET status = 'acknowledged', acked_by = ?, acked_at = ? WHERE id = ? AND status = 'open'`, p.id, clock.iso(), id);
+    if (!changed) return 0;
+    await audit(db, p.tenantId, p.id, 'case.acked', id, {});
+    repairDraftId = await repairOfferForCase(rt().ctx, id); // repair-visit invitation, waits in Approvals
+    return changed;
+  });
   change(p.tenantId, 'case');
-  return json(n ? 200 : 409, { ok: n === 1 });
+  if (repairDraftId) change(p.tenantId, 'queue');
+  return json(n ? 200 : 409, { ok: n === 1, repairDraftId });
 };
 
 export const resolveCase: Handler = async (req, { id }) => {
@@ -281,7 +288,11 @@ export const resolveCase: Handler = async (req, { id }) => {
   const resolution = typeof body.resolution === 'string' ? body.resolution.slice(0, 500) : '';
   if (!resolution) return json(422, { error: 'resolution required' });
   const n = await run(db, `UPDATE cases SET status = 'resolved', resolved_at = ?, resolution = ? WHERE id = ? AND status <> 'resolved'`, clock.iso(), resolution, id);
-  if (n) await audit(db, p.tenantId, p.id, 'case.resolved', id, { resolution });
+  if (n) {
+    await audit(db, p.tenantId, p.id, 'case.resolved', id, { resolution });
+    // A resolved case needs no repair invitation any more.
+    await run(db, `UPDATE opportunities SET status = 'expired', suppressed_by = 'case resolved', updated_at = ? WHERE dedupe_key = ? AND status IN ('candidate','pending_approval')`, clock.iso(), `D9:${id}`);
+  }
   change(p.tenantId, 'case');
   return json(n ? 200 : 409, { ok: n === 1 });
 };

@@ -272,4 +272,10 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX sessions_account ON core.sessions (account_id);
   `,
+  // 5: recall cases get their own kind (their repair is booked from the recall notice, not a repair-visit draft).
+  `
+  ALTER TABLE core.cases DROP CONSTRAINT cases_kind_check;
+  ALTER TABLE core.cases ADD CONSTRAINT cases_kind_check CHECK (kind IN ('safety','problem','callback','question','recall'));
+  UPDATE core.cases SET kind = 'recall' WHERE kind = 'safety' AND summary LIKE 'Recall % notice sent.%';
+  `,
 ];

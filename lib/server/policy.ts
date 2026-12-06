@@ -48,6 +48,8 @@ export function localHour(date: Date, tz: string): number {
 export function evaluatePolicy(input: PolicyInput): PolicyResult {
   const isSafety = input.purpose === 'safety_recall' || input.tier === 'P1';
   const isMarketing = input.purpose.startsWith('marketing:');
+  // A repair visit answers a problem the customer reported, so contact caps and cadence do not hold it back.
+  const isReply = input.oppType === 'D9_REPAIR';
 
   // 1. Consent (fail closed). Safety needs any granted consent on record.
   if (input.purpose === 'safety_recall') {
@@ -67,7 +69,7 @@ export function evaluatePolicy(input: PolicyInput): PolicyResult {
   }
 
 
-  if (!isSafety) {
+  if (!isSafety && !isReply) {
     // 4. Frequency cap, group-wide.
     if (input.nonSafetySends30d >= FREQUENCY_CAP) return deny('frequency_cap', `cap of ${FREQUENCY_CAP} non-safety messages per 30 days reached`);
 
