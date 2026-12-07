@@ -34,8 +34,12 @@ function CaseCard({ c }: { c: Row }) {
   const [note, setNote] = useState('');
   const can = me.can.includes('case_ack');
   const safety = c.kind === 'safety' || c.priority === 'P1';
-  const ack = () => api<{ repairDraftId: string | null }>(`/api/cases/${c.id}/ack`, { method: 'POST' })
-    .then((r) => { toast(r.repairDraftId ? 'Acknowledged. A repair-visit message is waiting in Approvals.' : 'Acknowledged'); refresh(); })
+  const ack = () => api<{ repairDraftId: string | null; repairNote: string | null }>(`/api/cases/${c.id}/ack`, { method: 'POST' })
+    .then((r) => {
+      toast(r.repairDraftId ? 'Acknowledged. A repair-visit message is waiting in Approvals.'
+        : `Acknowledged. No repair-visit message: ${r.repairNote ?? 'not needed for this case'}.`);
+      refresh();
+    })
     .catch((e: Error) => toast(e.message, true));
   const resolve = () => api(`/api/cases/${c.id}/resolve`, { method: 'POST', body: { resolution: note } })
     .then(() => { toast('Resolved'); refresh(); }).catch((e: Error) => toast(e.message, true));
@@ -65,7 +69,10 @@ function CaseCard({ c }: { c: Row }) {
                 </>
               ) : (
                 <>
-                  <button type="button" className={btn.secondary} onClick={ack}>Acknowledge</button>
+                  <button type="button" className={btn.secondary} onClick={ack}
+                    title={c.kind === 'safety' || c.kind === 'problem' ? 'Also drafts a repair-visit message for approval' : undefined}>
+                    {c.kind === 'safety' || c.kind === 'problem' ? 'Acknowledge & draft repair visit' : 'Acknowledge'}
+                  </button>
                   <button type="button" className={btn.secondary} onClick={() => setResolving(true)}>Resolve…</button>
                 </>
               )

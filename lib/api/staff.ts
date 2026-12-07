@@ -268,16 +268,18 @@ export const ackCase: Handler = async (req, { id }) => {
   const { db } = rt();
   if (!await caseInScope(db, p, id)) return json(404, { error: 'not found' });
   let repairDraftId: string | null = null;
+  let repairNote: string | null = null;
   const n = await tx(db, async () => {
     const changed = await run(db, `UPDATE cases SET status = 'acknowledged', acked_by = ?, acked_at = ? WHERE id = ? AND status = 'open'`, p.id, clock.iso(), id);
     if (!changed) return 0;
     await audit(db, p.tenantId, p.id, 'case.acked', id, {});
-    repairDraftId = await repairOfferForCase(rt().ctx, id); // repair-visit invitation, waits in Approvals
+    const offer = await repairOfferForCase(rt().ctx, id); // repair-visit invitation, waits in Approvals
+    if ('id' in offer) repairDraftId = offer.id; else repairNote = offer.reason;
     return changed;
   });
   change(p.tenantId, 'case');
   if (repairDraftId) change(p.tenantId, 'queue');
-  return json(n ? 200 : 409, { ok: n === 1, repairDraftId });
+  return json(n ? 200 : 409, { ok: n === 1, repairDraftId, repairNote });
 };
 
 export const resolveCase: Handler = async (req, { id }) => {

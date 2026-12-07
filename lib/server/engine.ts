@@ -222,17 +222,20 @@ export async function ensureOwnership(ctx: Ctx, tenantId: string, rooftopId: str
 /**
  * After an advisor acknowledges a safety or problem case, TekOrbit drafts a repair-visit invitation for the customer.
  * It goes to the approval queue like every other message (never auto-sent): an advisor approves, edits or rejects it.
- * Returns the draft's id, or null when the case has no current car or a draft already exists.
+ * Returns the draft's id, or the reason no draft was made (shown to the advisor).
  */
-export async function repairOfferForCase(ctx: Ctx, caseId: string): Promise<string | null> {
+export async function repairOfferForCase(ctx: Ctx, caseId: string): Promise<{ id: string } | { reason: string }> {
   const db = ctx.db;
   const k = await get<{ id: string; tenant_id: string; rooftop_id: string; ownership_id: string | null; kind: string; priority: string; summary: string }>(db,
     'SELECT id, tenant_id, rooftop_id, ownership_id, kind, priority, summary FROM cases WHERE id = ?', caseId);
-  if (!k?.ownership_id || (k.kind !== 'safety' && k.kind !== 'problem')) return null;
+  if (!k) return { reason: 'case not found' };
+  if (k.kind === 'recall') return { reason: 'the recall notice already lets the owner book the free recall repair' };
+  if (k.kind !== 'safety' && k.kind !== 'problem') return { reason: `${k.kind} cases need a personal reply, not a repair visit` };
+  if (!k.ownership_id) return { reason: 'the case is not linked to a car' };
   const own = await get<{ state: string; full_name: string; year: number; make: string; model: string }>(db,
     `SELECT o.state, c.full_name, v.year, v.make, v.model FROM ownerships o JOIN customers c ON c.id = o.customer_id JOIN vehicles v ON v.vin = o.vin
      WHERE o.id = ?`, k.ownership_id);
-  if (!own || ['sold', 'closed'].includes(own.state)) return null;
+  if (!own || ['sold', 'closed'].includes(own.state)) return { reason: 'the customer no longer owns this car' };
   const first = own.full_name.split(' ')[0] || 'there';
   const vehicle = `${own.year} ${own.make} ${own.model}`;
   const urgent = k.priority === 'P1';
@@ -248,9 +251,9 @@ export async function repairOfferForCase(ctx: Ctx, caseId: string): Promise<stri
     VALUES (?,?,?,?, 'D9_REPAIR', 'C9_REPAIR', ?, 1, ?, 'pending_approval', 'case@1', 'service', ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
   id, k.tenant_id, k.rooftop_id, k.ownership_id, urgent ? 'P1' : 'P2', `D9:${k.id}`,
   `Advisor acknowledged the ${k.kind} case: ${k.summary}`.slice(0, 500), factsJson, draft, now, now);
-  if (!n) return null;
+  if (!n) return { reason: 'a repair-visit message for this case is already waiting' };
   await audit(db, k.tenant_id, 'system:engine', 'opportunity.repair_drafted', id, { caseId: k.id, priority: k.priority });
-  return id;
+  return { id };
 }
 
 export async function caseFor(ctx: Ctx, tenantId: string, rooftopId: string, ownershipId: string | null, customerId: string, kind: 'safety' | 'problem' | 'callback' | 'question' | 'recall', priority: string, summary: string, body = ''): Promise<string> {
