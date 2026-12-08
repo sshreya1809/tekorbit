@@ -740,6 +740,27 @@ async function maybeAutoSend(ctx: Ctx, tenantId: string, oppId: string, type: st
   await decide(ctx, oppId, 'approve', { id: 'system:auto-send', role: 'system', tenantId }, {});
 }
 
+/**
+ * Earned autonomy also applies to drafts already waiting: once a type reaches its approval threshold, routine drafts
+ * of that type still in the queue are sent the same way (never edited ones, never with a price or an offer bundled).
+ */
+export async function releaseEarnedAutonomy(ctx: Ctx, tenantId: string): Promise<number> {
+  const { rules } = await loadRules(ctx.db, tenantId);
+  let sent = 0;
+  for (const type of AUTO_SEND_ALLOWED) {
+    if (!(await autonomyStatus(ctx.db, tenantId, type, rules)).auto) continue;
+    const waiting = await all<{ id: string; draft: string | null; bundle: string }>(ctx.db,
+      `SELECT id, draft, bundle FROM opportunities WHERE tenant_id = ? AND type = ? AND status = 'pending_approval' AND draft_by IS NULL ORDER BY created_at`, tenantId, type);
+    for (const o of waiting) {
+      if (!o.draft || mentionsPrice(o.draft)) continue;
+      if ((JSON.parse(o.bundle) as string[]).some((t) => t !== 'D3' && t !== 'D8_SEASONAL')) continue;
+      const r = await decide(ctx, o.id, 'approve', { id: 'system:auto-send', role: 'system', tenantId }, {});
+      if (r.ok) sent++;
+    }
+  }
+  return sent;
+}
+
 /** Persists a candidate as an opportunity; updates in place while still open under the same dedupe key. */
 async function upsertOpportunity(db: Db, own: OwnRow, roof: RoofRow, c: Candidate, secondaries: Candidate[]): Promise<string> {
   const existing = await get<{ id: string }>(db,
@@ -835,6 +856,8 @@ export async function decide(ctx: Ctx, oppId: string, action: Decision, actor: {
     await audit(db, opp.tenant_id, actor.id, 'opportunity.approve', oppId, { purpose: opp.purpose, ...(plan.held ? { scheduledFor: iso(plan.sendAt) } : {}) });
   });
   kick('dispatch');
+  // This approval may have been the one that earned a type its autonomy: release that type's waiting drafts.
+  if (actor.role !== 'system') await releaseEarnedAutonomy(ctx, opp.tenant_id);
   return plan.held
     ? { ok: true, status: 'scheduled', sendAt: iso(plan.sendAt), localSendAt: plan.localSendAt }
     : { ok: true, status: 'sent' };
@@ -876,5 +899,6 @@ export async function evaluateAll(ctx: Ctx, tenantId: string, opts: { dueOnly?: 
     ${opts.dueOnly ? 'AND (next_check_at IS NULL OR next_check_at <= ?)' : ''} ORDER BY next_check_at NULLS FIRST`,
     tenantId, ...(opts.dueOnly ? [clock.iso()] : []));
   for (const r of rows) await evaluateOwnership(ctx, r.id);
+  await releaseEarnedAutonomy(ctx, tenantId);
   return rows.length;
 }
