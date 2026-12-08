@@ -7,6 +7,7 @@
 > | 🌐 **TekOrbit** (Digital Garage + dealer console) | **https://tekorbit-txg0.onrender.com** |
 > | 🏭 **Mock Tekion DMS Simulator** (sends signed webhooks) | **https://dms-simulator-f94x.onrender.com** |
 > | ▶️ **Demo video (YouTube)** | **https://www.youtube.com/watch?v=AIrlmdiz-e8** |
+> | 📊 **Presentation (Canva)** | **https://canva.link/8lzfsn6g4yw1t5l** |
 > | 💻 **Source code** | https://github.com/sshreya1809/tekorbit |
 >
 > Both apps run on **Render** (free plan; the first request after a quiet spell can take up to a minute to wake).
