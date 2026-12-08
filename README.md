@@ -7,6 +7,25 @@ earn the right to send themselves; anything about safety, money or the relations
 a real service slot, ask questions answered from their car's own documents (with sources), or send a photo or engine
 sound, and safety issues reach an advisor immediately. **Synthetic data only.**
 
+## Try it live (no setup)
+
+| App | Link |
+|---|---|
+| **TekOrbit** (customer Digital Garage + dealer console) | https://tekorbit-txg0.onrender.com |
+| **Mock Tekion DMS Simulator** (sends signed webhooks to TekOrbit) | https://dms-simulator-f94x.onrender.com |
+| Demo video | https://www.youtube.com/watch?v=AIrlmdiz-e8 |
+
+The apps run on Render's free plan: the first request after a quiet spell can take up to a minute while the server wakes up.
+
+1. Open TekOrbit and **Sign in with Google**. A first sign-in gets two demo cars, sold to you by the DMS Simulator.
+2. **My cars** → open a car's **Digital Garage**: ask a question about the car, send a photo, book a service. Typing
+   *"my brakes feel like they fail when I stop"* opens a P1 safety case.
+3. Go back to the start page (**Switch dealer / customer** in the top banner) → **I'm the dealer**: review and approve
+   drafts in **Approvals**, acknowledge cases in **Safety & Cases**, see bookings and customers.
+4. In the **DMS Simulator**, sell a car, close a repair order or issue a recall, and watch TekOrbit react.
+
+Emails go to the Google address you sign in with. Dealer data is synthetic; anyone signed in may open the dealer console.
+
 **Stack.** Next.js 16 (React 19), TypeScript on Node 24, PostgreSQL + pgvector (Neon in the cloud; embedded PGlite
 for local development), Gemini for AI, SMTP for email.
 
@@ -16,12 +35,13 @@ for local development), Gemini for AI, SMTP for email.
 node --version          # needs v24+
 npm install
 npm run init            # writes .env with random secrets (mode 600, gitignored, never printed)
-npm run seed            # creates the database and loads 82 synthetic customers, scenarios and the knowledge base
+npm run seed            # creates the database and loads 8 synthetic owners, scenarios and the knowledge base
 npm run dev             # http://127.0.0.1:8787
 # or: npm run build && npm start
 ```
 
-Settings in `.env` (all optional for a local run):
+No API keys are needed to run locally: `npm run init` creates `.env`, the database is embedded, AI is off and emails
+are previewed instead of sent. Settings in `.env` (all optional for a local run):
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -31,7 +51,7 @@ Settings in `.env` (all optional for a local run):
 | `RECALL_MODE` | `mock` | `live` checks the public NHTSA recall API daily. |
 | `DMS_WRITEBACK_URL`, `DMS_WRITEBACK_SECRET` | empty | Where booked appointments are pushed (the Mock Tekion DMS in the demo). |
 
-Open http://127.0.0.1:8787 and pick a demo identity (top right). To send a signed Tekion-style webhook over HTTP:
+Open http://127.0.0.1:8787 and choose **I'm the dealer** or **I'm a customer** (local runs use demo identities, no sign-in). To send a signed Tekion-style webhook over HTTP:
 `node scripts/send-tekion-event.ts event.json`.
 
 ## How it works (backend)
