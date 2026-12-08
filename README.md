@@ -82,6 +82,63 @@ cd simulator && npm install && npm run dev
 ```
 
 
+No API keys are needed to run locally: `npm run init` creates `.env`, the database is embedded, AI is off and emails
+are previewed instead of sent. Settings in `.env` (all optional for a local run):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DATABASE_URL` | empty | Neon (or any Postgres) connection string. Empty: embedded PGlite under `DATA_DIR`. |
+| `AI_PROVIDER`, `GEMINI_API_KEY` | `off` | `gemini` enables reply classification, photo/sound triage, embeddings and grounded chat. |
+| `EMAIL_MODE` | `preview` | `smtp` sends real email (`SMTP_HOST/PORT/USER/PASS`, `EMAIL_FROM`; Gmail needs an app password). |
+| `RECALL_MODE` | `mock` | `live` checks the public NHTSA recall API daily. |
+| `DMS_WRITEBACK_URL`, `DMS_WRITEBACK_SECRET` | empty | Where booked appointments are pushed (the Mock Tekion DMS in the demo). |
+
+Open http://127.0.0.1:8787 and choose **I'm the dealer** or **I'm a customer** (local runs use demo identities, no sign-in). To send a signed Tekion-style webhook over HTTP:
+`node scripts/send-tekion-event.ts event.json`.
+
+## How it works (backend)
+
+1. **Inbox.** `POST /webhooks/tekion` checks the HMAC signature and timestamp, stores the event once (duplicates
+   ignored) and wakes the event worker immediately. Event types: `deal.funded`, `ro.closed`, `vehicle.updated`,
+   `ownership.ended`, `recall.issued` (`docs/CONTRACT.md`).
+2. **Journey engine** (`lib/server/engine.ts`). Rules turn an owner's state into candidates (D0 welcome ... D8
+   seasonal), bundle them into one message, and run the **policy gate** (`policy.ts`): consent per purpose, ownership
+   state, one shared cap of 2 non-safety messages per 30 days across departments, cadence, declined-offer memory, and
+   quiet hours (08:00-21:00 recipient-local; approved messages are held, never dropped).
+3. **Earned autonomy.** Welcome, service-due and review messages auto-send only after 20 advisor approvals of that
+   type, never when they mention a price or carry an offer, and pause automatically after 3 complaints or opt-outs in
+   30 days. A per-dealer kill switch stops all auto-sending. Recalls, warranty, trade-in and win-back always need an
+   advisor. Status: `GET /api/autonomy`.
+4. **Delivery** (`channel.ts`, `email.ts`). An outbox: each message is claimed, delivered as an in-app notification and,
+   when the customer has a real address, as a branded email with a one-click booking button and a signed unsubscribe.
+5. **Booking** (`booking.ts`). Real slots from each rooftop's hours and bays; the database prevents double-booking;
+   confirmation email + in-app; the appointment is written back to the DMS through a signed, retried outbox (`dms.ts`).
+6. **Recalls** (`recall.ts`). Daily NHTSA check per make/model/year (advisor reviews); VIN-confirmed recalls from the
+   DMS send the fixed safety notice immediately and open a P1 case; a repair order closes them.
+7. **Knowledge base** (`kb.ts`). Manuals, schedules, bulletins and dealer FAQs are chunked, tagged by make/model/year
+   and embedded into pgvector. Garage chat retrieves passages for that exact vehicle and answers only from them, with
+   citations; every number is checked against the vehicle's facts and the cited text.
+8. **Workers** (`workers.ts`, `scheduler.ts`). Event-driven (kicked after the triggering transaction commits) with a
+   10-minute safety sweep; daily recall and retention jobs. Rows are claimed with `FOR UPDATE SKIP LOCKED`, so several
+   servers can run side by side.
+9. **Audit.** Every decision, automatic or human, goes into a hash-chained, append-only log (`npm run audit`).
+
+## AI (Gemini)
+
+`AI_PROVIDER=gemini` with `GEMINI_API_KEY` (free tier is enough for the demo; synthetic data only). Every call goes
+through one gateway (`lib/server/ai.ts`): PII redaction, schema validation, one retry with the rejection reason, a row
+in the `ai_calls` ledger, and a rules/template fallback. The model can never lower a safety urgency or clear a safety
+flag: critical faults (brake hydraulic, fire, fuel leak, steering) always force P1 and a fixed template.
+
+## Check
+
+```bash
+npm test                # unit and behaviour tests (offline: fake model, embedded Postgres)
+npm run eval            # scenario checks on a fresh database (+ live Gemini checks when AI_PROVIDER=gemini)
+npm run audit           # verify the audit hash chain
+npm run typecheck
+```
+
 ## Layout
 
 | Path | What |
