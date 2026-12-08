@@ -120,6 +120,12 @@ export async function bookSlot(db: Db, link: LinkContext, input: { startsAt: str
   if (!veh || !roof) return { ok: false, code: 422, error: 'vehicle or dealership not found' };
   const end = new Date(start.getTime() + SLOT_MINUTES * 60_000);
   const services = input.services.slice(0, 10).map((s) => s.slice(0, 80));
+  // Open recalls are repaired at any visit: add them to the work order so the DMS appointment shows them.
+  for (const r of await all<{ campaign: string; component: string }>(db,
+    `SELECT campaign, component FROM recall_findings WHERE tenant_id = ? AND vin = ? AND status = 'open'`, link.tenantId, veh.vin)) {
+    const item = `Recall ${r.campaign} repair (${r.component.toLowerCase()})`.slice(0, 80);
+    if (!services.some((s) => s.includes(r.campaign))) services.push(item);
+  }
   const local = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(start);
 
   for (let bay = 1; bay <= roof.service_bays; bay++) {

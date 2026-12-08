@@ -292,7 +292,10 @@ export default function Garage({ token }: { token: string }) {
   const L = p.loyalty;
   const tierProgress = L.nextTier ? L.points / (L.points + L.pointsToNext) : 1;
   const next: Milestone | null = p.roadmap.next;
-  const health: Severity = p.recalls.length || next?.status === 'overdue' ? 'critical' : next?.status === 'due' ? 'warning' : 'nominal';
+  // A booked visit covers the recall repair: still open until the repair order closes, but no longer "please book".
+  const recallBookedFor = p.recallVisit ? new Intl.DateTimeFormat('en-US', { timeZone: p.dealer.tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(p.recallVisit)) : null;
+  const openRecall = p.recalls.length > 0 && !recallBookedFor;
+  const health: Severity = openRecall || next?.status === 'overdue' ? 'critical' : p.recalls.length || next?.status === 'due' ? 'warning' : 'nominal';
 
   return (
     <div className="min-h-screen">
@@ -324,7 +327,7 @@ export default function Garage({ token }: { token: string }) {
                 <p className="text-xs text-slate-500 dark:text-slate-400">Owned since {p.vehicle.deliveredAt}</p>
                 <h1 className="text-2xl font-semibold font-display text-slate-900 dark:text-white mt-1">{p.vehicle.year} {p.vehicle.make} {p.vehicle.model}</h1>
                 <div className="mt-2">
-                  <StatusText severity={health} label={p.recalls.length ? `${p.recalls.length} open recall · please book` : next?.status === 'overdue' ? 'Service overdue' : next?.status === 'due' ? 'Service due' : 'Healthy · no action required'} />
+                  <StatusText severity={health} label={openRecall ? `${p.recalls.length} open recall · please book` : recallBookedFor ? `Recall repair booked · ${recallBookedFor}` : next?.status === 'overdue' ? 'Service overdue' : next?.status === 'due' ? 'Service due' : 'Healthy · no action required'} />
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-4 pt-4 border-t border-slate-200 dark:border-white/10">
@@ -345,8 +348,10 @@ export default function Garage({ token }: { token: string }) {
         </Card>
 
         {p.recalls.length ? (
-          <Card className="p-5 border-rose-300 dark:border-rose-900/70">
-            <CardHeader title="Open safety recall" subtitle="The dealer repairs recalls at no charge" right={<ShieldAlert className="w-4 h-4 text-rose-500" />} className="mb-3" />
+          <Card className={recallBookedFor ? 'p-5 border-amber-300 dark:border-amber-900/70' : 'p-5 border-rose-300 dark:border-rose-900/70'}>
+            <CardHeader title={recallBookedFor ? 'Recall repair booked' : 'Open safety recall'}
+              subtitle={recallBookedFor ? `Your dealer will do the recall repair at your visit on ${recallBookedFor}, at no charge. It closes once the repair is done.` : 'The dealer repairs recalls at no charge'}
+              right={<ShieldAlert className={recallBookedFor ? 'w-4 h-4 text-amber-500' : 'w-4 h-4 text-rose-500'} />} className="mb-3" />
             <ul className="space-y-3">
               {p.recalls.map((r: any) => (
                 <li key={r.campaign} className="text-xs">

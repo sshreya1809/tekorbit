@@ -49,6 +49,8 @@ export interface Passport {
   roadmap: { delivery: string; milestones: PassportMilestone[]; next: PassportMilestone | null; source: 'oem' | 'generic'; note: string };
   equityPeak: { month: number; date: string; basis: string; passed: boolean };
   recalls: Array<{ campaign: string; component: string; summary: string; remedy: string; asOf: string }>;
+  /** Start of the next confirmed visit while a recall is open: the recall repair is done at that visit. */
+  recallVisit: string | null;
   triage: Array<{ kind: string; urgency: string; symbol: string; system: string; message: string; at: string }>;
   maxUploadMb: { image: number; audio: number };
 }
@@ -78,6 +80,7 @@ export async function buildPassport(ctx: Ctx, link: LinkContext): Promise<Passpo
     `SELECT t.kind, t.urgency, t.symbol, t.system, t.customer_message, t.created_at FROM triage_results t JOIN cases k ON k.id = t.case_id
      WHERE t.tenant_id = ? AND k.ownership_id = ? ORDER BY t.created_at DESC LIMIT 5`, link.tenantId, link.ownershipId))
     .map((t) => ({ kind: t.kind, urgency: t.urgency, symbol: t.symbol, system: t.system, message: t.customer_message, at: t.created_at }));
+  const recalls = (await ctx.recall.openFindings(link.tenantId, row.vin)).map((r) => ({ campaign: r.campaign, component: r.component, summary: r.summary, remedy: r.remedy, asOf: r.as_of }));
   return {
     customer: { firstName: row.full_name.split(' ')[0] || 'there', language: row.language === 'es' ? 'es' : 'en' },
     dealer: { name: row.rooftop_name, phone: row.rooftop_phone, tz: row.rooftop_tz },
@@ -86,7 +89,9 @@ export async function buildPassport(ctx: Ctx, link: LinkContext): Promise<Passpo
     loyalty: loyaltyFor(visits, tenureMonths),
     roadmap: { delivery: row.started_at.slice(0, 10), milestones, next: milestones.find((m) => m.actionable) ?? null, source: rm.source, note: SCHEDULE_SOURCE_NOTE },
     equityPeak: equityPeak(row.started_at, row.annual_miles, row.warranty_end_date, now),
-    recalls: (await ctx.recall.openFindings(link.tenantId, row.vin)).map((r) => ({ campaign: r.campaign, component: r.component, summary: r.summary, remedy: r.remedy, asOf: r.as_of })),
+    recalls,
+    recallVisit: recalls.length ? (await get<{ starts_at: string }>(ctx.db,
+      `SELECT starts_at FROM bookings WHERE ownership_id = ? AND status = 'confirmed' AND starts_at > ? ORDER BY starts_at LIMIT 1`, link.ownershipId, now.toISOString()))?.starts_at ?? null : null,
     triage,
     maxUploadMb: { image: Math.round(ctx.cfg.limits.imageBytes / 1048576), audio: Math.round(ctx.cfg.limits.audioBytes / 1048576) },
   };
